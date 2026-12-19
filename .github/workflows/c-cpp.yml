@@ -1,0 +1,55 @@
+name: Compilar ESP32-C5
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ "main", "master" ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Preparar estructura de carpeta para arduino-cli
+        run: |
+          INO_FILE=$(find . -maxdepth 2 -name "*.ino" | head -n 1)
+          if [ -z "$INO_FILE" ]; then
+            echo "ERROR: No se encontró ningún archivo .ino en el repositorio."
+            exit 1
+          fi
+          echo "Archivo encontrado: $INO_FILE"
+          DIR=$(dirname "$INO_FILE")
+          BASE=$(basename "$INO_FILE" .ino)
+          if [ "$DIR" = "." ]; then
+            mkdir -p "sketch_build"
+            cp "$INO_FILE" "sketch_build/sketch_build.ino"
+            echo "SKETCH_PATH=sketch_build" >> $GITHUB_ENV
+          elif [ "$(basename "$DIR")" != "$BASE" ]; then
+            mkdir -p "sketch_build"
+            cp "$INO_FILE" "sketch_build/sketch_build.ino"
+            echo "SKETCH_PATH=sketch_build" >> $GITHUB_ENV
+          else
+            echo "SKETCH_PATH=$DIR" >> $GITHUB_ENV
+          fi
+
+      - name: Instalar arduino-cli
+        uses: arduino/setup-arduino-cli@v2
+
+      - name: Instalar soporte ESP32-C5
+        run: |
+          arduino-cli config init
+          arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32
+
+      - name: Compilar firmware
+        run: |
+          arduino-cli compile --fqbn esp32:esp32:esp32c5 --output-dir build "$SKETCH_PATH"
+
+      - name: Subir archivo .bin compilado
+        uses: actions/upload-artifact@v4
+        with:
+          name: esp32c5-firmware
+          path: build/*.bin
